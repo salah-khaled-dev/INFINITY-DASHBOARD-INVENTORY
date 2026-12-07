@@ -1,9 +1,8 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { computeBalances } from '../../lib/calculations/ledger';
 import type { Milli } from '../../lib/calculations/quantity';
-import { requestPersistentStorage } from '../../lib/storage/idb';
-import { buildInitialCatalog, METER_UNIT_ID } from './data/catalog';
-import { localInventoryRepository, type InventoryRepository } from './data/repository';
+import { supabaseInventoryRepository } from './data/supabaseRepository';
+import type { InventoryRepository } from './data/repository';
 import { postMovement } from './domain/posting';
 import {
   newId,
@@ -54,10 +53,15 @@ const InventoryContext = createContext<InventoryContextValue | null>(null);
 
 function errorMessage(err: unknown): string {
   if (err instanceof Error && err.message) return err.message;
-  return 'تعذر حفظ البيانات على هذا الجهاز. تحقق من مساحة التخزين ثم أعد المحاولة.';
+  return 'تعذر حفظ البيانات في قاعدة البيانات. لم يتغير شيء؛ أعد المحاولة.';
 }
 
-export function InventoryProvider({ children, repository = localInventoryRepository }: { children: ReactNode; repository?: InventoryRepository }) {
+/** The meter unit is identified by its stable code (roll products are measured in meters). */
+function findMeterUnitId(units: Unit[]): string {
+  return units.find((u) => u.code === 'meter')?.id ?? '';
+}
+
+export function InventoryProvider({ children, repository = supabaseInventoryRepository }: { children: ReactNode; repository?: InventoryRepository }) {
   const repo = repository;
   const [status, setStatus] = useState<Status>('loading');
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -82,16 +86,9 @@ export function InventoryProvider({ children, repository = localInventoryReposit
     setStatus('loading');
     setLoadError(null);
     try {
-      let loaded = await repo.load();
-      const seededAt = await repo.getMeta<number>('seededAt');
-      if (!seededAt && loaded.products.length === 0 && loaded.units.length === 0) {
-        const catalog = buildInitialCatalog();
-        await repo.seed(catalog);
-        loaded = await repo.load();
-      }
-      commit(loaded);
+      // The database is the source of truth; nothing is seeded automatically.
+      commit(await repo.load());
       setStatus('ready');
-      void requestPersistentStorage();
     } catch (err) {
       setLoadError(errorMessage(err));
       setStatus('error');
@@ -135,7 +132,7 @@ export function InventoryProvider({ children, repository = localInventoryReposit
     (input: ProductInput, opening?: OpeningInput | null) =>
       serial(async (): Promise<ActionResult<Product>> => {
         const current = dataRef.current;
-        const check = validateProductInput(current, input, null, METER_UNIT_ID);
+        const check = validateProductInput(current, input, null, findMeterUnitId(current.units));
         if (!check.ok) return { ok: false, error: check.error, field: check.field };
         const now = Date.now();
         const product: Product = {
@@ -182,7 +179,7 @@ export function InventoryProvider({ children, repository = localInventoryReposit
         const current = dataRef.current;
         const existing = current.products.find((p) => p.id === id);
         if (!existing) return { ok: false, error: 'الصنف غير موجود.' };
-        const check = validateProductInput(current, input, existing, METER_UNIT_ID);
+        const check = validateProductInput(current, input, existing, findMeterUnitId(current.units));
         if (!check.ok) return { ok: false, error: check.error, field: check.field };
         const product: Product = {
           ...existing,
@@ -367,7 +364,7 @@ export function InventoryProvider({ children, repository = localInventoryReposit
       unitsById: new Map(data.units.map((u) => [u.id, u])),
       categoriesById: new Map(data.categories.map((c) => [c.id, c])),
       productsById: new Map(data.products.map((p) => [p.id, p])),
-      meterUnitId: METER_UNIT_ID,
+      meterUnitId: findMeterUnitId(data.units),
       reload,
       recordMovement,
       createProduct,

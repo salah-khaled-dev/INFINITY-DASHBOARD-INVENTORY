@@ -27,10 +27,11 @@ import {
   type ClosingTotals,
   type PaymentMethod,
 } from './closing';
-import { ClosingStoreError, localClosingRepository } from './closingRepository';
+import { ClosingStoreError } from './closingRepository';
+import { supabaseClosingRepository } from './supabaseClosingRepository';
 import { amendClosing, finalizeClosing, firstOpenDate } from './closingService';
 
-const repo = localClosingRepository;
+const repo = supabaseClosingRepository;
 
 const FINAL_WARNING = 'بعد اعتماد الإغلاق، سيتم حفظ بيانات اليوم كسجل نهائي، ولن يمكن إضافة أو تعديل فواتير هذا اليوم من خلال العمليات العادية.';
 
@@ -101,7 +102,7 @@ export function DailyClosingPage({ initialDate }: { initialDate?: string | null 
           blocked.current = true;
           setSaveState('conflict');
         } else setSaveState('error');
-        setSaveError(err instanceof Error ? err.message : 'تعذر حفظ المسودة على هذا الجهاز.');
+        setSaveError(err instanceof Error ? err.message : 'تعذر حفظ المسودة في قاعدة البيانات.');
         return false;
       }
     });
@@ -139,7 +140,7 @@ export function DailyClosingPage({ initialDate }: { initialDate?: string | null 
       .catch((err) => {
         if (!alive) return;
         setDraft(freshDraft(todayKey()));
-        setLoadError(err instanceof Error ? err.message : 'تعذر فتح بيانات الإغلاق على هذا الجهاز.');
+        setLoadError(err instanceof Error ? err.message : 'تعذر تحميل بيانات الإغلاق من قاعدة البيانات.');
         setSaveState('error');
         blocked.current = true;
       });
@@ -245,7 +246,7 @@ export function DailyClosingPage({ initialDate }: { initialDate?: string | null 
     const ok = await flush();
     toast(
       ok
-        ? { tone: 'success', title: 'تم حفظ المسودة على هذا الجهاز', description: 'المسودة ليست إغلاقًا نهائيًا حتى يتم اعتمادها.' }
+        ? { tone: 'success', title: 'تم حفظ المسودة في قاعدة البيانات', description: 'المسودة ليست إغلاقًا نهائيًا حتى يتم اعتمادها.' }
         : { tone: 'error', title: 'لم يتم حفظ المسودة', description: saveErrorText(saveError) },
     );
   };
@@ -253,7 +254,7 @@ export function DailyClosingPage({ initialDate }: { initialDate?: string | null 
   const askFinalize = () => {
     setAttempted(true);
     if (loadError) {
-      toast({ tone: 'error', title: 'لا يمكن الاعتماد', description: 'التخزين المحلي غير متاح على هذا الجهاز.' });
+      toast({ tone: 'error', title: 'لا يمكن الاعتماد', description: 'تعذر الاتصال بقاعدة البيانات. أعد تحميل الصفحة ثم حاول مرة أخرى.' });
       return;
     }
     if (issues.length) {
@@ -492,7 +493,7 @@ export function DailyClosingPage({ initialDate }: { initialDate?: string | null 
       />
 
       {loadError ? (
-        <Notice tone="error" title="تعذر فتح بيانات الإغلاق على هذا الجهاز">
+        <Notice tone="error" title="تعذر تحميل بيانات الإغلاق من قاعدة البيانات">
           {loadError} يمكنك تعبئة النموذج وطباعته، لكن لن يُحفظ ولن يمكن اعتماده.
         </Notice>
       ) : null}
@@ -570,7 +571,7 @@ export function DailyClosingPage({ initialDate }: { initialDate?: string | null 
 
         <div className="flex items-start gap-2.5 rounded-md border border-line bg-surface px-4 py-3 text-[13px] text-ink-3">
           <Unlink className="size-4 shrink-0 mt-0.5 text-muted" />
-          <p>هذا النموذج مستقل تمامًا عن المخزون: لا يقرأ منه ولا يخصم منه. المسودة تُحفظ تلقائيًا على هذا الجهاز، والإغلاق المعتمد يُحفظ كسجل نهائي منفصل.</p>
+          <p>هذا النموذج مستقل تمامًا عن المخزون: لا يقرأ منه ولا يخصم منه. المسودة تُحفظ تلقائيًا في قاعدة البيانات، والإغلاق المعتمد يُحفظ كسجل نهائي منفصل.</p>
         </div>
 
         {history}
@@ -582,7 +583,7 @@ export function DailyClosingPage({ initialDate }: { initialDate?: string | null 
 }
 
 function saveErrorText(error: string | null): string {
-  return error ?? 'تعذر الحفظ على هذا الجهاز. تحقق من مساحة التخزين ثم أعد المحاولة.';
+  return error ?? 'تعذر الحفظ في قاعدة البيانات. تحقق من الاتصال بالإنترنت ثم أعد المحاولة.';
 }
 
 /* --------------------------------- Pieces -------------------------------- */
@@ -629,7 +630,7 @@ function StatusBar({
       : saveState === 'saving'
         ? 'جاري حفظ المسودة…'
         : saveState === 'saved'
-          ? 'المسودة محفوظة على هذا الجهاز'
+          ? 'المسودة محفوظة في قاعدة البيانات'
           : saveState === 'error'
             ? `تعذر حفظ المسودة${saveError ? `: ${saveError}` : ''}`
             : saveState === 'conflict'
@@ -963,7 +964,7 @@ function ClosingHistory({ closings, activeDate, onOpen }: { closings: ClosingRec
   return (
     <Panel
       title="الإغلاقات المعتمدة"
-      description={closings.length ? `${closings.length} يوم مغلق محفوظ على هذا الجهاز` : 'السجل التاريخي للأيام المغلقة'}
+      description={closings.length ? `${closings.length} يوم مغلق محفوظ في قاعدة البيانات` : 'السجل التاريخي للأيام المغلقة'}
       actions={
         <label className="flex items-center gap-2 text-[13px] font-bold text-ink-3">
           <CalendarCheck2 className="size-4" />

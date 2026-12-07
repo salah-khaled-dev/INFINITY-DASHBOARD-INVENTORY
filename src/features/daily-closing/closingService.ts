@@ -21,6 +21,16 @@ export type FinalizeResult =
   | { ok: true; record: ClosingRecord }
   | { ok: false; error: string; issues?: string[]; code?: ClosingStoreError['code'] | 'INVALID' };
 
+function sameTotals(a: ClosingRecord, b: ClosingRecord): boolean {
+  return (
+    a.date === b.date &&
+    a.totals.invoiceCount === b.totals.invoiceCount &&
+    a.totals.totalSales === b.totals.totalSales &&
+    a.totals.totalCollected === b.totals.totalCollected &&
+    a.totals.outstanding === b.totals.outstanding
+  );
+}
+
 export async function finalizeClosing(
   repo: DailyClosingRepository,
   draft: ClosingDraft,
@@ -32,7 +42,7 @@ export async function finalizeClosing(
   try {
     closedDates = new Set((await repo.listClosings()).map((c) => c.date));
   } catch {
-    return { ok: false, error: 'تعذر قراءة الإغلاقات المحفوظة على هذا الجهاز. لم يتم الاعتماد؛ أعد المحاولة.' };
+    return { ok: false, error: 'تعذر قراءة الإغلاقات المحفوظة من قاعدة البيانات. لم يتم الاعتماد؛ أعد المحاولة.' };
   }
   const issues = finalizationIssues(draft, closedDates, now);
   if (issues.length) return { ok: false, error: issues[0], issues, code: closedDates.has(draft.date) ? 'ALREADY_CLOSED' : 'INVALID' };
@@ -45,13 +55,15 @@ export async function finalizeClosing(
     await repo.finalize(record, expectedDraftRevision);
   } catch (err) {
     if (err instanceof ClosingStoreError) return { ok: false, error: err.message, code: err.code };
-    return { ok: false, error: 'تعذر حفظ الإغلاق على هذا الجهاز. لم يتم الاعتماد؛ أعد المحاولة.', code: 'WRITE_FAILED' };
+    return { ok: false, error: 'تعذر حفظ الإغلاق في قاعدة البيانات. لم يتم الاعتماد؛ أعد المحاولة.', code: 'WRITE_FAILED' };
   }
 
   // Read back: the closing counts as approved only if it is really stored.
   try {
     const saved = await repo.getClosing(record.id);
-    if (!saved || saved.finalizedAt !== record.finalizedAt || checkClosingRecord(saved)) {
+    // The stored day must be CLOSED, internally consistent, and match what the user reviewed.
+    // (The approval time is the storage's own clock, so it is not compared.)
+    if (!saved || checkClosingRecord(saved) || !sameTotals(saved, record)) {
       return { ok: false, error: 'تعذر التحقق من حفظ الإغلاق. أعد تحميل الصفحة وتحقق من سجل الإغلاقات.', code: 'WRITE_FAILED' };
     }
     return { ok: true, record: saved };
@@ -81,10 +93,14 @@ export async function amendClosing(
     await repo.amendClosing(next, recordVersionStamp(record));
   } catch (err) {
     if (err instanceof ClosingStoreError) return { ok: false, error: err.message, code: err.code };
-    return { ok: false, error: 'تعذر حفظ التعديل على هذا الجهاز. لم يتغير الإغلاق؛ أعد المحاولة.', code: 'WRITE_FAILED' };
+    return { ok: false, error: 'تعذر حفظ التعديل في قاعدة البيانات. لم يتغير الإغلاق؛ أعد المحاولة.', code: 'WRITE_FAILED' };
   }
   const saved = await repo.getClosing(record.id).catch(() => undefined);
-  if (!saved || saved.lastModifiedAt !== now) return { ok: false, error: 'تعذر التحقق من حفظ التعديل. أعد تحميل الصفحة وراجع الإغلاق.', code: 'WRITE_FAILED' };
+  // Verified when the stored day carries exactly one more correction, with this reason and these totals.
+  const stored = saved?.amendments ?? [];
+  if (!saved || stored.length !== (record.amendments?.length ?? 0) + 1 || saved.lastModificationReason !== next.lastModificationReason || !sameTotals(saved, next)) {
+    return { ok: false, error: 'تعذر التحقق من حفظ التعديل. أعد تحميل الصفحة وراجع الإغلاق.', code: 'WRITE_FAILED' };
+  }
   return { ok: true, record: saved };
 }
 

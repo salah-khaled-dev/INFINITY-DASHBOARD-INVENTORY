@@ -46,7 +46,7 @@ export async function postMovement(repo: InventoryRepository, data: InventoryDat
     if (err instanceof MovementRejected) return { result: { ok: false, error: err.message, code: 'stale' }, appended: null, refresh: true };
     const message = err instanceof Error && err.message ? err.message : '';
     return {
-      result: { ok: false, error: `تعذر حفظ الحركة على هذا الجهاز${message ? ` (${message})` : ''}. لم يتغير الرصيد؛ أعد المحاولة.` },
+      result: { ok: false, error: message || 'تعذر حفظ الحركة في قاعدة البيانات. لم يتغير الرصيد؛ أعد المحاولة.' },
       appended: null,
       refresh: false,
     };

@@ -151,7 +151,10 @@ export function OperationPage({ type, initialProductId }: { type: OperationType;
     if (!draft || postingLock.current) return;
     postingLock.current = true;
     setSaving(true);
-    const result = await inv.recordMovement(draft);
+    // The time field holds whole minutes. When the user left it on "now", post the exact
+    // moment instead, so a movement is never ordered before one recorded seconds earlier
+    // in the same minute (e.g. an adjustment), which could wrongly reject it for low stock.
+    const result = await inv.recordMovement(dateTouched ? draft : { ...draft, occurredAt: Date.now() });
     setSaving(false);
     postingLock.current = false;
     setReviewing(false);

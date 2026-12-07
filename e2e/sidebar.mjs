@@ -1,16 +1,17 @@
-/**
+﻿/**
  * Visual QA for the navigation: expanded, active, hover, collapsed + tooltip,
  * quick jump (Ctrl+K), keyboard focus, tablet and mobile drawer.
+ * Signs in with the test account first (IB_TEST_EMAIL / IB_TEST_PASSWORD, env or .env.test.local).
  *   node e2e/sidebar.mjs [screenshotDir]
  */
 import { chromium } from 'playwright-core';
-import { existsSync, mkdirSync } from 'node:fs';
+import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
+import { BASE, executablePath, requireAccount, signIn } from './lib/session.mjs';
 
-const BASE = process.env.QA_URL ?? 'http://localhost:4173/';
 const OUT = process.argv[2] ?? 'e2e/screenshots';
 mkdirSync(OUT, { recursive: true });
-const executablePath = ['C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe', 'C:/Program Files/Google/Chrome/Application/chrome.exe'].find((p) => existsSync(p));
+const account = requireAccount('sidebar.mjs');
 
 const results = [];
 const check = async (name, fn) => {
@@ -37,6 +38,7 @@ const go = async (h) => {
 };
 const aside = () => page.locator('aside[aria-label="التنقل"]');
 
+await signIn(page, account);
 await go('/');
 await check('Expanded sidebar: all destinations present, no inner scroll at 900px', async () => {
   for (const label of ['لوحة التحكم', 'أرصدة المخزون', 'الأصناف', 'سجل الحركات', 'التقارير', 'تسجيل وارد', 'تسجيل خارج', 'تسجيل هالك', 'الإغلاق اليومي', 'الإعدادات']) {
@@ -101,11 +103,12 @@ await check('Collapsed mode: 64px rail, tooltip on hover, expand again', async (
 
 await check('Backup status turns current after a backup', async () => {
   await go('/settings');
-  const before = await aside().getByRole('link', { name: /محفوظ على هذا الجهاز/ }).innerText();
+  // The "last backup" time is per browser; this context is fresh, so there is none yet.
+  const before = await aside().getByRole('link', { name: /محفوظ سحابيًا/ }).innerText();
   assert(before.includes('لا توجد نسخة'), `before: ${before}`);
   await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'تنزيل نسخة احتياطية' }).click()]);
   await page.waitForTimeout(300);
-  const after = await aside().getByRole('link', { name: /محفوظ على هذا الجهاز/ }).innerText();
+  const after = await aside().getByRole('link', { name: /محفوظ سحابيًا/ }).innerText();
   assert(after.includes('اليوم'), `after: ${after}`);
   await aside().screenshot({ path: join(OUT, 'sidebar-settings-after-backup.png') });
 });

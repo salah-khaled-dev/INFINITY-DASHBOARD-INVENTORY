@@ -1,12 +1,12 @@
 import { useEffect, useRef, useState } from 'react';
-import { DatabaseBackup, Download, HardDrive, Pencil, Plus, ShieldAlert, Trash2, Upload } from 'lucide-react';
+import { Cloud, DatabaseBackup, Download, Pencil, Plus, ShieldAlert, Trash2, Upload } from 'lucide-react';
 import { Dialog, useConfirm, useToast } from '../../design-system/overlays';
-import { Badge, Button, Field, IconButton, Input, PageHeader, Panel } from '../../design-system/primitives';
+import { Button, Field, IconButton, Input, PageHeader, Panel } from '../../design-system/primitives';
 import { fullDate, timeOfDay } from '../../lib/dates';
-import { isStoragePersisted, requestPersistentStorage } from '../../lib/storage/idb';
 import { backupFileName, createBackup, downloadJson, validateBackup, type BackupFile, type ClosingBackupSection } from '../inventory/data/backup';
-import { localClosingRepository } from '../daily-closing/closingRepository';
+import { supabaseClosingRepository as closingRepo } from '../daily-closing/supabaseClosingRepository';
 import { getMeta, setMeta } from '../inventory/data/repository';
+import { restoreBackupToDatabase } from '../inventory/data/supabaseRepository';
 import { useInventory } from '../inventory/InventoryProvider';
 import { BACKUP_EVENT } from '../../app/Sidebar';
 import type { Category, Unit } from '../inventory/types';
@@ -19,7 +19,7 @@ export function SettingsPage({ section }: { section: string | null }) {
 
   return (
     <div>
-      <PageHeader title="الإعدادات" description="التخزين على هذا الجهاز، النسخ الاحتياطي، التصنيفات ووحدات القياس." />
+      <PageHeader title="الإعدادات" description="قاعدة البيانات، النسخ الاحتياطي، التصنيفات ووحدات القياس." />
       <div className="flex flex-col gap-6">
         <StoragePanel />
         <div ref={catalogRef} className="grid gap-6 lg:grid-cols-2 items-start scroll-mt-20">
@@ -34,9 +34,7 @@ export function SettingsPage({ section }: { section: string | null }) {
 function StoragePanel() {
   const inv = useInventory();
   const toast = useToast();
-  const confirm = useConfirm();
   const fileRef = useRef<HTMLInputElement>(null);
-  const [persisted, setPersisted] = useState<boolean | null>(null);
   const [lastBackup, setLastBackup] = useState<number | null>(null);
   const [pending, setPending] = useState<BackupFile | null>(null);
   const [understood, setUnderstood] = useState(false);
@@ -44,9 +42,8 @@ function StoragePanel() {
   const [closingCount, setClosingCount] = useState<number | null>(null);
 
   useEffect(() => {
-    void isStoragePersisted().then(setPersisted);
     void getMeta<number>('lastBackupAt').then((v) => setLastBackup(v ?? null));
-    void localClosingRepository
+    void closingRepo
       .listClosings()
       .then((list) => setClosingCount(list.length))
       .catch(() => setClosingCount(null));
@@ -54,9 +51,11 @@ function StoragePanel() {
 
   /** Daily-closing data for the backup. Fails loudly: a backup must never silently miss closed days. */
   const readClosingSection = async (): Promise<ClosingBackupSection> => {
-    const [closings, draft] = await Promise.all([localClosingRepository.listClosings(), localClosingRepository.loadDraft()]);
+    const [closings, draft] = await Promise.all([closingRepo.listClosings(), closingRepo.loadDraft()]);
     return { closings, draft: draft ?? null };
   };
+
+  const isDatabaseEmpty = inv.data.products.length === 0 && inv.data.movements.length === 0 && inv.data.categories.length === 0 && (closingCount ?? 0) === 0;
 
   const exportBackup = async () => {
     const now = Date.now();
@@ -64,7 +63,7 @@ function StoragePanel() {
     try {
       closing = await readClosingSection();
     } catch {
-      toast({ tone: 'error', title: 'لم يتم إنشاء النسخة الاحتياطية', description: 'تعذر قراءة بيانات الإغلاق اليومي على هذا الجهاز.' });
+      toast({ tone: 'error', title: 'لم يتم إنشاء النسخة الاحتياطية', description: 'تعذر قراءة بيانات الإغلاق اليومي من قاعدة البيانات.' });
       return;
     }
     downloadJson(backupFileName(now), createBackup(inv.data, now, closing));
@@ -72,7 +71,7 @@ function StoragePanel() {
     setLastBackup(now);
     setClosingCount(closing.closings.length);
     window.dispatchEvent(new Event(BACKUP_EVENT));
-    toast({ tone: 'success', title: 'تم تنزيل النسخة الاحتياطية', description: 'تشمل المخزون والإغلاقات المعتمدة. احفظ الملف في مكان آمن خارج هذا الجهاز (مثل Google Drive أو البريد).' });
+    toast({ tone: 'success', title: 'تم تنزيل النسخة الاحتياطية', description: 'تشمل المخزون والإغلاقات المعتمدة من قاعدة البيانات. احفظ الملف في مكان آمن (مثل Google Drive أو البريد).' });
   };
 
   const onFile = async (file: File | undefined) => {
@@ -93,57 +92,27 @@ function StoragePanel() {
     }
   };
 
+  /**
+   * Restore into the database: allowed only while it is empty (approved records are never replaced).
+   * The database imports everything in one transaction and re-validates every movement and closed day.
+   */
   const doRestore = async () => {
     if (!pending) return;
-    setRestoring(true);
-    // Safety copy of the current data first: nothing is lost even if the wrong file was chosen.
-    const now = Date.now();
-    let current: ClosingBackupSection;
-    try {
-      current = await readClosingSection();
-    } catch {
-      setRestoring(false);
-      toast({ tone: 'error', title: 'لم تتم الاستعادة', description: 'تعذر قراءة بيانات الإغلاق الحالية لأخذ نسخة أمان منها. لم يتغير شيء.' });
+    if (!isDatabaseEmpty) {
+      toast({ tone: 'error', title: 'لا يمكن الاستعادة', description: 'الاستعادة متاحة فقط عندما تكون قاعدة البيانات فارغة، حتى لا تُستبدل بيانات معتمدة.' });
       return;
     }
-    downloadJson(`before-restore-${backupFileName(now)}`, createBackup(inv.data, now, current));
-
-    // 1) Closed days are ADDED (never replaced): an approved day already on this device stays as it is.
-    let closingNote = '';
+    setRestoring(true);
     try {
-      const res = await localClosingRepository.importClosings(pending.dailyClosing.closings, pending.dailyClosing.draft);
-      closingNote = `الإغلاقات: أضيف ${res.added}، موجود مسبقًا ${res.identical}`;
-      if (res.conflicts.length) closingNote += `، وتم الإبقاء على السجل المحلي لـ ${res.conflicts.length} يوم مختلف (${res.conflicts.join('، ')})`;
-      closingNote += '.';
-      setClosingCount((await localClosingRepository.listClosings()).length);
+      const res = await restoreBackupToDatabase(pending.data, pending.dailyClosing);
+      await inv.reload();
+      setClosingCount(res.closings);
+      toast({ tone: 'success', title: 'تمت استعادة البيانات إلى قاعدة البيانات', description: `${res.products} صنف، ${res.movements} حركة، ${res.closings} يوم مغلق.` });
     } catch (err) {
+      toast({ tone: 'error', title: 'فشلت الاستعادة ولم يتغير شيء', description: err instanceof Error ? err.message : 'تعذر استعادة النسخة.' });
+    } finally {
       setRestoring(false);
       setPending(null);
-      toast({ tone: 'error', title: 'فشلت الاستعادة ولم يتغير شيء', description: err instanceof Error ? err.message : 'تعذر حفظ الإغلاقات.' });
-      return;
-    }
-
-    // 2) Inventory is replaced in one transaction.
-    const r = await inv.restore(pending.data);
-    setRestoring(false);
-    setPending(null);
-    toast(
-      r.ok
-        ? { tone: 'success', title: 'تمت استعادة البيانات', description: `نُزّلت نسخة من بياناتك السابقة قبل الاستبدال. ${closingNote}` }
-        : { tone: 'error', title: 'فشلت استعادة المخزون ولم يتغير المخزون', description: `${r.error} ${closingNote}` },
-    );
-  };
-
-  const askPersist = async () => {
-    const result = await requestPersistentStorage();
-    setPersisted(result);
-    if (!result) {
-      await confirm({
-        title: 'لم يمنح المتصفح التخزين الدائم',
-        description: 'بعض المتصفحات تمنحه تلقائيًا بعد الاستخدام المتكرر أو عند تثبيت التطبيق. استمر في أخذ نسخ احتياطية منتظمة.',
-        confirmLabel: 'حسنًا',
-        cancelLabel: 'إغلاق',
-      });
     }
   };
 
@@ -155,15 +124,15 @@ function StoragePanel() {
       <div className="grid gap-6 lg:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)]">
         <div className="flex flex-col gap-4">
           <div className="flex items-start gap-3 rounded-md bg-brand-soft border border-[#e9dc2a] p-4">
-            <HardDrive className="size-5 text-ink shrink-0 mt-0.5" />
+            <Cloud className="size-5 text-ink shrink-0 mt-0.5" />
             <div className="text-[14px] leading-relaxed text-ink-2">
-              <p className="font-extrabold text-ink">البيانات محفوظة في هذا المتصفح على هذا الجهاز فقط.</p>
+              <p className="font-extrabold text-ink">البيانات محفوظة في قاعدة البيانات (Supabase).</p>
               <p>
-                لا توجد مزامنة بين الأجهزة، ولا يوجد خادم. إذا مسحت بيانات المتصفح أو غيّرت الجهاز ستفقد البيانات، إلا إذا كانت لديك نسخة احتياطية. لنقل البيانات إلى جهاز آخر: صدّر نسخة هنا واستعدها هناك.
+                تظهر نفس البيانات على أي جهاز بعد تسجيل الدخول بحساب المالك. الخطة المجانية لا تشمل نسخًا احتياطية تلقائية، لذلك نزّل نسخة احتياطية بانتظام واحفظها في مكان آمن.
               </p>
             </div>
           </div>
-          <dl className="grid grid-cols-2 sm:grid-cols-3 gap-4 text-[14px]">
+          <dl className="grid grid-cols-3 gap-4 text-[14px]">
             <div>
               <dt className="text-muted font-bold text-[13px]">الأصناف</dt>
               <dd className="text-[20px] font-extrabold num">{counts.products}</dd>
@@ -176,18 +145,6 @@ function StoragePanel() {
               <dt className="text-muted font-bold text-[13px]">أيام مغلقة</dt>
               <dd className="text-[20px] font-extrabold num">{closingCount ?? '—'}</dd>
             </div>
-            <div>
-              <dt className="text-muted font-bold text-[13px]">التخزين الدائم</dt>
-              <dd className="mt-1">
-                {persisted ? (
-                  <Badge tone="ok">مفعّل</Badge>
-                ) : (
-                  <button type="button" onClick={askPersist} className="text-[13px] font-bold text-out underline cursor-pointer">
-                    {persisted === null ? 'غير معروف — طلب التفعيل' : 'غير مفعّل — طلب التفعيل'}
-                  </button>
-                )}
-              </dd>
-            </div>
           </dl>
         </div>
 
@@ -197,7 +154,7 @@ function StoragePanel() {
               <DatabaseBackup className="size-5" /> نسخة احتياطية
             </p>
             <p className="text-[13px] text-muted mt-1">
-              {lastBackup ? `آخر نسخة: ${fullDate(lastBackup)}، ${timeOfDay(lastBackup)}` : 'لم تُؤخذ نسخة احتياطية من هذا الجهاز بعد.'}
+              {lastBackup ? `آخر نسخة: ${fullDate(lastBackup)}، ${timeOfDay(lastBackup)}` : 'لم تُؤخذ نسخة احتياطية على هذا المتصفح بعد.'}
               {daysSinceBackup !== null && daysSinceBackup >= 7 ? <span className="text-adj font-bold"> — مضى {daysSinceBackup} يومًا</span> : null}
             </p>
             <Button variant="primary" icon={Download} onClick={exportBackup} className="mt-3">
@@ -208,9 +165,13 @@ function StoragePanel() {
             <p className="flex items-center gap-2 text-[15px] font-extrabold">
               <Upload className="size-5" /> استعادة من نسخة
             </p>
-            <p className="text-[13px] text-muted mt-1">يُفحص الملف بالكامل أولًا، ثم تُعرض محتوياته للتأكيد. لا يُستبدل شيء دون موافقتك.</p>
+            <p className="text-[13px] text-muted mt-1">
+              {isDatabaseEmpty
+                ? 'يُفحص الملف بالكامل أولًا، ثم تُعرض محتوياته للتأكيد. تتم الاستعادة في عملية واحدة: إما تنجح كلها أو لا يتغير شيء.'
+                : 'الاستعادة متاحة فقط عندما تكون قاعدة البيانات فارغة، حتى لا تُستبدل بيانات معتمدة.'}
+            </p>
             <input ref={fileRef} type="file" accept="application/json,.json" className="sr-only" id="restore-file" onChange={(e) => void onFile(e.target.files?.[0])} />
-            <Button icon={Upload} onClick={() => fileRef.current?.click()} className="mt-3">
+            <Button icon={Upload} onClick={() => fileRef.current?.click()} className="mt-3" disabled={!isDatabaseEmpty || closingCount === null}>
               اختيار ملف النسخة
             </Button>
           </div>
@@ -220,12 +181,12 @@ function StoragePanel() {
       <Dialog
         open={Boolean(pending)}
         onClose={() => setPending(null)}
-        title="استبدال البيانات الحالية؟"
-        description="الاستعادة تستبدل كل أصناف وحركات هذا الجهاز بمحتوى الملف. الإغلاقات المعتمدة في الملف تُضاف فقط، ولا يُستبدل أي يوم مغلق موجود."
+        title="استعادة النسخة إلى قاعدة البيانات؟"
+        description="ستُضاف محتويات الملف إلى قاعدة البيانات الفارغة. قاعدة البيانات تعيد التحقق من كل حركة وكل يوم مغلق، وإذا فشل أي جزء لا يتغير شيء."
         footer={
           <>
             <Button variant="danger" onClick={doRestore} disabled={!understood} loading={restoring}>
-              استبدال البيانات
+              استعادة البيانات
             </Button>
             <Button variant="ghost" onClick={() => setPending(null)}>
               إلغاء
@@ -237,8 +198,8 @@ function StoragePanel() {
           <div className="flex flex-col gap-4">
             <div className="grid grid-cols-2 gap-px bg-line border border-line rounded-md overflow-hidden text-[14px]">
               <div className="bg-subtle p-3">
-                <p className="font-bold text-muted text-[12px]">الحالي على هذا الجهاز</p>
-                <p className="num">{inv.data.products.length} صنف، {inv.data.movements.length} حركة</p>
+                <p className="font-bold text-muted text-[12px]">الحالي في قاعدة البيانات</p>
+                <p className="num">{inv.data.products.length} صنف، {inv.data.movements.length} حركة، {closingCount ?? 0} يوم مغلق</p>
               </div>
               <div className="bg-subtle p-3">
                 <p className="font-bold text-muted text-[12px]">في الملف</p>
@@ -247,11 +208,11 @@ function StoragePanel() {
               </div>
             </div>
             <p className="flex items-start gap-2 text-[13px] text-ink-3">
-              <ShieldAlert className="size-4 shrink-0 mt-0.5 text-adj" /> سيتم تنزيل نسخة من بياناتك الحالية تلقائيًا قبل الاستبدال.
+              <ShieldAlert className="size-4 shrink-0 mt-0.5 text-adj" /> الأيام المغلقة المستعادة تبقى مقفلة كما هي، ولا يمكن تعديلها إلا بتعديل موثّق بسبب.
             </p>
             <label className="flex items-center gap-2.5 cursor-pointer text-[14px] font-bold">
               <input type="checkbox" checked={understood} onChange={(e) => setUnderstood(e.target.checked)} className="size-4 accent-[#c0262d]" />
-              أفهم أن البيانات الحالية ستُستبدل بالكامل
+              راجعت محتويات الملف وأريد استعادتها
             </label>
           </div>
         ) : null}

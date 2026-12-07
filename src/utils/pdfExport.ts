@@ -5,8 +5,9 @@ import { jsPDF } from 'jspdf';
 
 /**
  * Exports all A4 sheet nodes matching `.ib-a4-sheet` inside `containerElement`
- * into a high-resolution, print-ready A4 PDF with embedded Arabic font glyphs
- * and the exact unmodified INFINITY BRIGHT PNG logo.
+ * into a high-resolution A4 PDF. Each page is a raster image of the rendered sheet
+ * (exact Arabic shaping and the unmodified logo), so its text is not selectable;
+ * the browser's print → "Save as PDF" path produces vector text.
  */
 export async function exportContainerToPdf(
   containerElement: HTMLElement,

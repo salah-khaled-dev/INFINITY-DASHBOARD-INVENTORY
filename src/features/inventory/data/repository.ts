@@ -9,6 +9,7 @@ import {
   type DbSchema,
   type WriteOperation,
 } from '../../../lib/storage/idb';
+import { getAppMeta, setAppMeta } from '../../../lib/appMeta';
 import type { Category, InventoryData, Movement, Product, Unit } from '../types';
 
 /**
@@ -182,9 +183,9 @@ export const localInventoryRepository: InventoryRepository = {
   },
 };
 
-/** App-level settings (e.g. last backup time) stored with the local inventory data. */
-export const getMeta = <T,>(key: string) => localInventoryRepository.getMeta<T>(key);
-export const setMeta = (key: string, value: unknown) => localInventoryRepository.setMeta(key, value);
+/** Per-device preferences (e.g. when this device last downloaded a backup). Not business data. */
+export const getMeta = async <T,>(key: string) => getAppMeta<T>(key);
+export const setMeta = async (key: string, value: unknown) => setAppMeta(key, value);
 
 /* ------------------------------ In memory ------------------------------ */
 

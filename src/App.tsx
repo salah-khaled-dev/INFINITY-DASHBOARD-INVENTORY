@@ -5,6 +5,8 @@ import { ROUTE_TITLES } from './app/navigation';
 import { useRoute } from './app/router';
 import { Button } from './design-system/primitives';
 import { ConfirmProvider, ToastProvider } from './design-system/overlays';
+import { AuthGate } from './features/auth/AuthGate';
+import { AuthProvider } from './features/auth/AuthProvider';
 import { DashboardPage } from './features/dashboard/DashboardPage';
 import { DailyClosingPage } from './features/daily-closing/DailyClosingPage';
 import { BalancesPage } from './features/inventory/balances/BalancesPage';
@@ -33,7 +35,7 @@ function Routes() {
     content = (
       <div className="max-w-[560px] mx-auto mt-12 bg-surface border border-line rounded-lg p-6 text-center">
         <AlertTriangle className="size-8 text-adj mx-auto" />
-        <h1 className="text-[20px] font-extrabold mt-3">تعذر فتح بيانات المخزون على هذا الجهاز</h1>
+        <h1 className="text-[20px] font-extrabold mt-3">تعذر تحميل بيانات المخزون من قاعدة البيانات</h1>
         <p className="text-[14px] text-muted mt-2 leading-relaxed">{loadError}</p>
         <Button variant="dark" className="mt-5" onClick={() => void reload()}>
           إعادة المحاولة
@@ -84,13 +86,17 @@ function Routes() {
 
 export function App() {
   return (
-    <ToastProvider>
-      <ConfirmProvider>
-        <InventoryProvider>
-          <Routes />
-        </InventoryProvider>
-      </ConfirmProvider>
-    </ToastProvider>
+    <AuthProvider>
+      <ToastProvider>
+        <ConfirmProvider>
+          <AuthGate>
+            <InventoryProvider>
+              <Routes />
+            </InventoryProvider>
+          </AuthGate>
+        </ConfirmProvider>
+      </ToastProvider>
+    </AuthProvider>
   );
 }
 

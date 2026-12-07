@@ -1,8 +1,10 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
-import { HardDrive, PanelRightClose, PanelRightOpen, Search } from 'lucide-react';
+import { HardDrive, LogOut, PanelRightClose, PanelRightOpen, Search } from 'lucide-react';
 import { BRAND_IDENTITY } from '../brand/brandConfig';
 import { BrandLogo } from '../components/brand/BrandLogo';
+import { DeveloperCredit } from '../components/brand/DeveloperCredit';
 import { cn } from '../design-system/primitives';
+import { useAuth } from '../features/auth/AuthProvider';
 import { getMeta } from '../features/inventory/data/repository';
 import { NAV_GROUPS, type NavItem } from './navigation';
 import { href, type RouteId } from './router';
@@ -154,6 +156,9 @@ export function SidebarContent({
   const isMac = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform);
   const shortcut = isMac ? '⌘K' : 'Ctrl K';
   const { navRef, box } = useActiveIndicator(active, collapsed);
+  const { session, signOut } = useAuth();
+  const email = session?.user.email ?? '';
+  const accountInitial = email.trim().charAt(0) || '؟';
   const last = useLastBackup(active);
   const fresh = typeof last === 'number' && Date.now() - last < 7 * 86_400_000;
   const backupText = last === undefined ? '…' : last === null ? 'لا توجد نسخة احتياطية بعد' : `آخر نسخة احتياطية ${relativeDays(last)}`;
@@ -204,7 +209,7 @@ export function SidebarContent({
       <nav
         ref={navRef}
         aria-label="القائمة الرئيسية"
-        className={cn('relative flex-1 min-h-0 py-1 flex flex-col gap-3.5', collapsed ? 'px-2 overflow-visible' : 'px-3 overflow-y-auto [scrollbar-width:thin]')}
+        className={cn('relative flex-1 min-h-0 py-1 flex flex-col gap-3.5', collapsed ? 'px-2 overflow-visible' : 'px-3 overflow-y-auto')}
       >
         {box ? (
           <span
@@ -234,7 +239,7 @@ export function SidebarContent({
         <a
           href={href('settings')}
           onClick={onNavigate}
-          aria-label={collapsed ? `محفوظ محليًا على هذا الجهاز. ${backupText}` : undefined}
+          aria-label={collapsed ? `محفوظ سحابيًا في قاعدة البيانات. ${backupText}` : undefined}
           className={cn('group relative flex items-center rounded-[9px] hover:bg-ink/[0.035] transition-colors min-w-0', collapsed ? 'justify-center size-10' : 'flex-1 gap-2.5 px-2 py-1.5', focusRing)}
         >
           <span className="relative grid place-items-center size-[26px] shrink-0">
@@ -243,12 +248,12 @@ export function SidebarContent({
           </span>
           {!collapsed ? (
             <span className="min-w-0 leading-snug">
-              <span className="block text-[12.5px] font-bold text-ink-3">محفوظ على هذا الجهاز</span>
+              <span className="block truncate text-[12.5px] font-bold text-ink-3">محفوظ سحابيًا</span>
               <span className="block text-[11.5px] text-muted truncate">{backupText}</span>
             </span>
           ) : null}
           <Tooltip show={collapsed}>
-            <span className="block">محفوظ على هذا الجهاز</span>
+            <span className="block">محفوظ سحابيًا في قاعدة البيانات</span>
             <span className="block text-[11.5px] font-semibold text-white/60">{backupText}</span>
           </Tooltip>
         </a>
@@ -264,6 +269,48 @@ export function SidebarContent({
           </button>
         ) : null}
       </div>
+
+      {/* Account: who is signed in + sign out, then the developer signature */}
+      {collapsed ? (
+        <div className="shrink-0 flex flex-col items-center gap-1.5 px-2 pb-3">
+          <span className="grid place-items-center size-8 rounded-[9px] bg-brand text-ink text-[13px] font-extrabold ring-1 ring-[#e3d200] uppercase" aria-hidden>
+            {accountInitial}
+          </span>
+          <button
+            type="button"
+            onClick={() => void signOut()}
+            aria-label="تسجيل الخروج"
+            className={cn('group relative grid place-items-center size-9 rounded-[9px] text-faint hover:text-waste hover:bg-waste-soft transition-colors cursor-pointer', focusRing)}
+          >
+            <LogOut className="size-[17px] rtl:-scale-x-100" strokeWidth={1.9} aria-hidden />
+            <Tooltip show>تسجيل الخروج</Tooltip>
+          </button>
+        </div>
+      ) : (
+        <div className="shrink-0 px-3 pb-3">
+          <div className="flex items-center gap-2.5 rounded-[12px] bg-surface p-1.5 ps-2 ring-1 ring-line shadow-card">
+            <span className="grid place-items-center size-8 shrink-0 rounded-[9px] bg-brand text-ink text-[13px] font-extrabold ring-1 ring-[#e3d200] uppercase" aria-hidden>
+              {accountInitial}
+            </span>
+            <span className="min-w-0 flex-1 leading-tight">
+              <span className="block text-[11.5px] font-semibold text-muted">مسجّل الدخول</span>
+              <span className="block truncate text-[12.5px] font-bold text-ink text-right" dir="ltr" title={email}>
+                {email}
+              </span>
+            </span>
+            <button
+              type="button"
+              onClick={() => void signOut()}
+              aria-label="تسجيل الخروج"
+              title="تسجيل الخروج"
+              className={cn('grid place-items-center size-8 shrink-0 rounded-[8px] text-faint hover:text-waste hover:bg-waste-soft transition-colors cursor-pointer', focusRing)}
+            >
+              <LogOut className="size-[16px] rtl:-scale-x-100" strokeWidth={1.9} aria-hidden />
+            </button>
+          </div>
+          <DeveloperCredit className="mt-2 w-full justify-center" />
+        </div>
+      )}
     </div>
   );
 }

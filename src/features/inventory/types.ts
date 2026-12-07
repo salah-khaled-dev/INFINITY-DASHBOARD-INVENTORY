@@ -2,6 +2,8 @@ import type { Milli } from '../../lib/calculations/quantity';
 
 export interface Unit {
   id: string;
+  /** Stable code of built-in units ("meter", "liter"…); null for units added by the user. */
+  code?: string | null;
   /** Full Arabic name, e.g. "متر" */
   name: string;
   /** Short symbol shown next to numbers, e.g. "م" */

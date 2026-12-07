@@ -84,6 +84,44 @@
     font: inherit;
   }
 
+  /*
+   * Scrollbars: a slim slate pill floating inside a transparent track, no arrow buttons.
+   * Chromium/Safari use the ::-webkit-scrollbar parts (setting the standard properties there would
+   * override them), Firefox gets the standard properties only.
+   */
+  ::-webkit-scrollbar {
+    width: 12px;
+    height: 12px;
+  }
+  ::-webkit-scrollbar-track,
+  ::-webkit-scrollbar-corner {
+    background: transparent;
+  }
+  ::-webkit-scrollbar-button {
+    display: none;
+    width: 0;
+    height: 0;
+  }
+  ::-webkit-scrollbar-thumb {
+    min-height: 44px;
+    border: 3.5px solid transparent;
+    border-radius: 999px;
+    background-color: rgb(15 23 42 / 0.17);
+    background-clip: padding-box;
+  }
+  ::-webkit-scrollbar-thumb:hover {
+    background-color: rgb(15 23 42 / 0.34);
+  }
+  ::-webkit-scrollbar-thumb:active {
+    background-color: rgb(15 23 42 / 0.5);
+  }
+  @supports not selector(::-webkit-scrollbar) {
+    * {
+      scrollbar-width: thin;
+      scrollbar-color: rgb(15 23 42 / 0.22) transparent;
+    }
+  }
+
   @media (prefers-reduced-motion: reduce) {
     *,
     *::before,
@@ -177,6 +215,105 @@
   background-size: 200% 100%;
   animation: ib-shimmer 1.4s linear infinite;
   border-radius: 6px;
+}
+
+/*
+ * Login hero — "detailing studio" backdrop drawn in CSS: ceiling light bars in
+ * perspective, their reflection on a glossy floor and one controlled yellow
+ * horizon line. Sits under the hero photo and is the fallback when the photo
+ * is missing, so the panel never flashes empty or shifts layout.
+ */
+.ib-studio {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  background:
+    radial-gradient(90% 60% at 50% 18%, #2a3a55 0%, rgb(30 41 59 / 0.6) 38%, transparent 70%),
+    linear-gradient(180deg, #111a2c 0%, #0f172a 52%, #070b14 100%);
+}
+
+.ib-studio-ceiling,
+.ib-studio-floor {
+  position: absolute;
+  left: -30%;
+  width: 160%;
+  height: 48%;
+  /* Linear LED bars, broken into panels like a detailing tunnel ceiling */
+  background:
+    repeating-linear-gradient(0deg, transparent 0 15%, #0f172a 15% 16.2%),
+    repeating-linear-gradient(90deg, transparent 0 4.4%, rgb(255 255 255 / 0.95) 4.4% 4.75%, transparent 4.75% 8.8%);
+}
+
+.ib-studio-ceiling {
+  top: -4%;
+  transform-origin: 50% 0;
+  transform: perspective(380px) rotateX(66deg);
+  -webkit-mask-image:
+    linear-gradient(180deg, #000 0%, rgb(0 0 0 / 0.4) 40%, transparent 85%),
+    radial-gradient(60% 120% at 50% 0%, #000 30%, transparent 80%);
+  -webkit-mask-composite: source-in;
+  mask-image:
+    linear-gradient(180deg, #000 0%, rgb(0 0 0 / 0.4) 40%, transparent 85%),
+    radial-gradient(60% 120% at 50% 0%, #000 30%, transparent 80%);
+  mask-composite: intersect;
+  filter: drop-shadow(0 0 5px rgb(255 255 255 / 0.6));
+  opacity: 0.55;
+}
+
+.ib-studio-floor {
+  bottom: -8%;
+  transform-origin: 50% 100%;
+  transform: perspective(380px) rotateX(-68deg);
+  -webkit-mask-image: linear-gradient(0deg, transparent 0%, rgb(0 0 0 / 0.5) 55%, #000 100%);
+  mask-image: linear-gradient(0deg, transparent 0%, rgb(0 0 0 / 0.5) 55%, #000 100%);
+  opacity: 0.16;
+  filter: blur(2px);
+}
+
+/* Soft pool of light on the glossy floor, where a car would stand */
+.ib-studio-spot {
+  position: absolute;
+  inset-inline: 8%;
+  top: 50%;
+  height: 34%;
+  background: radial-gradient(50% 50% at 50% 45%, rgb(148 163 184 / 0.22), rgb(148 163 184 / 0.06) 55%, transparent 75%);
+}
+
+.ib-studio-horizon {
+  position: absolute;
+  inset-inline: 0;
+  top: 57%;
+  height: 1px;
+  background: linear-gradient(90deg, transparent 4%, rgb(251 233 10 / 0.75) 50%, transparent 96%);
+  box-shadow: 0 0 18px 2px rgb(251 233 10 / 0.28);
+}
+
+.ib-studio-horizon::after {
+  content: "";
+  position: absolute;
+  inset-inline: 18%;
+  top: 1px;
+  height: 90px;
+  background: radial-gradient(50% 100% at 50% 0%, rgb(251 233 10 / 0.1), transparent 70%);
+}
+
+@keyframes ib-hero-in {
+  from {
+    opacity: 0;
+    transform: scale(1.03);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.ib-hero-in {
+  animation: ib-hero-in 900ms cubic-bezier(0.2, 0.7, 0.2, 1) both;
+}
+
+.ib-form-in {
+  animation: ib-enter 420ms 120ms cubic-bezier(0.2, 0.7, 0.2, 1) both;
 }
 
 /* A4 Print & PDF Sheet Styling */

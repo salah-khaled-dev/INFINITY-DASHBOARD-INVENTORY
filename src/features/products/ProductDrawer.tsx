@@ -1,9 +1,9 @@
-import { useEffect, useState } from 'react';
-import { Lock } from 'lucide-react';
+import { useEffect, useState, type ReactNode } from 'react';
+import { Lock, Plus } from 'lucide-react';
 import { Drawer } from '../../design-system/overlays';
 import { useToast } from '../../design-system/overlays';
-import { Button, Field, Input, Segmented, Select, Textarea } from '../../design-system/primitives';
-import { milliToInput, parseQuantity } from '../../lib/calculations/quantity';
+import { Button, cn, Field, Input, Select, Textarea } from '../../design-system/primitives';
+import { formatMilli, milliToInput, parseQuantity } from '../../lib/calculations/quantity';
 import { fromDateTimeInput, toDateTimeInput } from '../../lib/dates';
 import { QuantityEntryFields } from '../inventory/components/shared';
 import { defaultMethod, EMPTY_ENTRY, resolveEntry, type EntryState } from '../inventory/domain/entry';
@@ -133,124 +133,322 @@ export function ProductDrawer({ open, product, onClose }: { open: boolean; produ
     onClose();
   };
 
+  /* ---- inline category creation (an empty catalog must not block adding the first product) ---- */
+  const noCategories = data.categories.length === 0;
+  const [addingCategory, setAddingCategory] = useState(false);
+  const [newCategory, setNewCategory] = useState('');
+  const [categoryError, setCategoryError] = useState<string | null>(null);
+  const [savingCategory, setSavingCategory] = useState(false);
+  useEffect(() => {
+    if (open) {
+      setAddingCategory(false);
+      setNewCategory('');
+      setCategoryError(null);
+    }
+  }, [open]);
+  const showCategoryInput = addingCategory || noCategories;
+  const createCategory = async () => {
+    setSavingCategory(true);
+    const r = await inv.saveCategory({ name: newCategory });
+    setSavingCategory(false);
+    if (!r.ok) return setCategoryError(r.error);
+    set('categoryId', r.value.id);
+    setErrors((e) => ({ ...e, categoryId: undefined }));
+    setAddingCategory(false);
+    setNewCategory('');
+    setCategoryError(null);
+  };
+
+  /* ---- live summary of what is being created ---- */
+  const category = data.categories.find((c) => c.id === form.categoryId);
+  const resolvedOpening = isNew && withOpening ? resolveEntry(provisional, unit, opening) : null;
+  const rollSummary = !isMeter
+    ? null
+    : form.rollMode === 'fixed'
+      ? provisional.rollLength
+        ? `لفة ${formatMilli(provisional.rollLength)} م`
+        : 'لفة بطول ثابت'
+      : form.rollMode === 'flexible'
+        ? 'لفات بأطوال مختلفة'
+        : 'بالمتر فقط';
+  const minParsed = form.minStock.trim() ? parseQuantity(form.minStock, { allowZero: true }) : null;
+
   return (
     <Drawer
       open={open}
       onClose={onClose}
+      width="max-w-[560px]"
       title={isNew ? 'إضافة صنف' : `تعديل: ${product?.name}`}
       description={isNew ? 'الصنف يُضاف برصيد صفر، إلا إذا أدخلت رصيدًا افتتاحيًا.' : undefined}
       footer={
         <>
-          <Button variant="primary" onClick={save} loading={saving}>
+          <Button variant="primary" size="lg" onClick={save} loading={saving} className="flex-1 sm:flex-none sm:min-w-44">
             {isNew ? 'إضافة الصنف' : 'حفظ التعديلات'}
           </Button>
-          <Button variant="ghost" onClick={onClose}>
+          <Button variant="ghost" size="lg" onClick={onClose}>
             إلغاء
           </Button>
         </>
       }
     >
-      <div className="flex flex-col gap-5">
-        <Field label="اسم الصنف" required error={errors.name}>
-          {({ id, describedBy, invalid }) => (
-            <Input id={id} aria-describedby={describedBy} invalid={invalid} value={form.name} onChange={(e) => set('name', e.target.value)} placeholder="مثال: PPF لامع" data-autofocus />
-          )}
-        </Field>
-
-        <div className="grid grid-cols-2 gap-3">
-          <Field label="التصنيف" required error={errors.categoryId}>
-            {({ id, describedBy, invalid }) => (
-              <Select id={id} aria-describedby={describedBy} invalid={invalid} value={form.categoryId} onChange={(e) => set('categoryId', e.target.value)}>
-                {data.categories.map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.name}
-                  </option>
-                ))}
-              </Select>
-            )}
-          </Field>
-          <Field label="وحدة القياس" required error={errors.unitId} hint={locked ? 'مقفلة: للصنف حركات' : undefined}>
-            {({ id, describedBy, invalid }) => (
-              <Select id={id} aria-describedby={describedBy} invalid={invalid} value={form.unitId} disabled={locked} onChange={(e) => set('unitId', e.target.value)}>
-                {data.units.map((u) => (
-                  <option key={u.id} value={u.id}>
-                    {u.name} ({u.symbol})
-                  </option>
-                ))}
-              </Select>
-            )}
-          </Field>
+      <div className="flex flex-col gap-7">
+        {/* Shelf tag: the product as it will appear, updated while typing */}
+        <div aria-live="polite" className="relative overflow-hidden rounded-[12px] bg-ink text-white px-4 py-3.5 shadow-raised">
+          <span className="absolute inset-y-0 start-0 w-1.5 bg-brand" aria-hidden />
+          <p className={cn('text-[17px] font-extrabold leading-snug truncate', !form.name.trim() && 'text-white/40')}>{form.name.trim() || 'اسم الصنف'}</p>
+          <div className="mt-2 flex flex-wrap items-center gap-1.5 text-[12px] font-bold">
+            <TagChip>{category?.name ?? 'بدون تصنيف'}</TagChip>
+            <TagChip>{unit ? `${unit.name} (${unit.symbol})` : 'اختر الوحدة'}</TagChip>
+            {rollSummary ? <TagChip>{rollSummary}</TagChip> : null}
+            {minParsed?.ok && minParsed.value > 0 ? <TagChip>تنبيه عند {formatMilli(minParsed.value)} {unit?.symbol}</TagChip> : null}
+            <span className={cn('ms-auto inline-flex items-center gap-1.5 rounded-full px-2 py-0.5', form.active ? 'text-brand' : 'text-white/50')}>
+              <span className={cn('size-1.5 rounded-full', form.active ? 'bg-brand' : 'bg-white/40')} aria-hidden />
+              {form.active ? 'نشط' : 'موقوف'}
+            </span>
+          </div>
+          {resolvedOpening?.status === 'ok' ? (
+            <p className="mt-2.5 border-t border-white/10 pt-2 text-[12.5px] text-white/70">
+              رصيد افتتاحي <span className="num font-extrabold text-white">{formatMilli(resolvedOpening.quantity)} {unit?.symbol}</span>
+            </p>
+          ) : null}
         </div>
 
-        {isMeter ? (
-          <fieldset className="flex flex-col gap-3 rounded-md border border-line p-4">
-            <legend className="px-1 text-[13px] font-bold text-ink-2">اللفات</legend>
-            <Segmented<RollMode>
-              label="نوع اللفة"
-              value={form.rollMode}
-              onChange={(v) => set('rollMode', v)}
-              options={[
-                { value: 'fixed', label: 'طول ثابت', disabled: locked && form.rollMode === 'none' },
-                { value: 'flexible', label: 'طول مرن', disabled: locked && form.rollMode === 'none' },
-                { value: 'none', label: 'بدون لفات', disabled: locked && form.rollMode !== 'none' },
-              ]}
-            />
-            {form.rollMode === 'fixed' ? (
-              <Field label="طول اللفة القياسي (م)" required error={errors.rollLength} hint="يُعرض الرصيد كلفات كاملة + المتبقي بالمتر.">
+        <FormSection title="البيانات الأساسية">
+          <Field label="اسم الصنف" required error={errors.name}>
+            {({ id, describedBy, invalid }) => (
+              <Input id={id} aria-describedby={describedBy} invalid={invalid} value={form.name} onChange={(e) => set('name', e.target.value)} placeholder="مثال: PPF لامع" data-autofocus />
+            )}
+          </Field>
+
+          <div className="flex flex-col gap-1.5">
+            {showCategoryInput ? (
+              <Field
+                label={noCategories ? 'التصنيف' : 'تصنيف جديد'}
+                required
+                error={categoryError ?? errors.categoryId}
+                hint={noCategories ? 'لا توجد تصنيفات بعد. اكتب اسم أول تصنيف، مثل «أفلام الحماية».' : undefined}
+              >
                 {({ id, describedBy, invalid }) => (
-                  <Input id={id} aria-describedby={describedBy} invalid={invalid} value={form.rollLength} onChange={(e) => set('rollLength', e.target.value)} inputMode="decimal" dir="ltr" className="text-right num" placeholder="15" />
+                  <div className="flex gap-2">
+                    <Input
+                      id={id}
+                      aria-describedby={describedBy}
+                      invalid={invalid}
+                      value={newCategory}
+                      onChange={(e) => setNewCategory(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') {
+                          e.preventDefault();
+                          void createCategory();
+                        }
+                      }}
+                      placeholder="اسم التصنيف"
+                    />
+                    <Button variant="dark" onClick={() => void createCategory()} loading={savingCategory} icon={Plus} className="h-11 shrink-0">
+                      إضافة التصنيف
+                    </Button>
+                    {!noCategories ? (
+                      <Button variant="ghost" onClick={() => setAddingCategory(false)} className="h-11 shrink-0">
+                        إلغاء
+                      </Button>
+                    ) : null}
+                  </div>
                 )}
               </Field>
-            ) : form.rollMode === 'flexible' ? (
-              <p className="text-[13px] text-muted leading-relaxed">كل لفة لها طول مختلف. يُعرض الرصيد بالمتر فقط، ويُدخل الوارد بالمتر أو بعدد اللفات وطولها الفعلي.</p>
             ) : (
-              <p className="text-[13px] text-muted">يُعرض الرصيد بالمتر فقط.</p>
+              <Field label="التصنيف" required error={errors.categoryId}>
+                {({ id, describedBy, invalid }) => (
+                  <div className="flex gap-2">
+                    <Select id={id} aria-describedby={describedBy} invalid={invalid} value={form.categoryId} onChange={(e) => set('categoryId', e.target.value)}>
+                      {data.categories.map((c) => (
+                        <option key={c.id} value={c.id}>
+                          {c.name}
+                        </option>
+                      ))}
+                    </Select>
+                    <Button variant="secondary" icon={Plus} onClick={() => setAddingCategory(true)} className="h-11 shrink-0">
+                      تصنيف جديد
+                    </Button>
+                  </div>
+                )}
+              </Field>
             )}
-          </fieldset>
+          </div>
+        </FormSection>
+
+        <FormSection title="وحدة القياس" note={locked ? 'مقفلة لأن للصنف حركات مسجلة.' : 'الوحدة التي يُسجَّل بها الرصيد والحركات.'}>
+          <div role="radiogroup" aria-label="وحدة القياس" className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+            {data.units.map((u) => {
+              const selected = form.unitId === u.id;
+              return (
+                <button
+                  key={u.id}
+                  type="button"
+                  role="radio"
+                  aria-checked={selected}
+                  disabled={locked && !selected}
+                  onClick={() => set('unitId', u.id)}
+                  className={cn(
+                    'flex items-center justify-between gap-2 h-12 rounded-[10px] border px-3 text-start transition-[border-color,box-shadow,background-color] cursor-pointer',
+                    'focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-ink/15 disabled:cursor-not-allowed disabled:opacity-45',
+                    selected ? 'border-ink bg-surface shadow-[inset_0_0_0_1px_var(--color-ink)]' : 'border-line-strong bg-surface hover:border-faint',
+                  )}
+                >
+                  <span className="text-[14px] font-bold text-ink truncate">{u.name}</span>
+                  <span className={cn('shrink-0 rounded-[6px] px-1.5 py-0.5 text-[12px] font-bold', selected ? 'bg-brand text-ink' : 'bg-subtle text-muted')}>{u.symbol}</span>
+                </button>
+              );
+            })}
+          </div>
+          {errors.unitId ? <p role="alert" className="text-[13px] font-semibold text-waste">{errors.unitId}</p> : null}
+        </FormSection>
+
+        {isMeter ? (
+          <FormSection title="اللفات" note="كيف يُعرض رصيد هذا الصنف ويُدخل الوارد.">
+            <div role="radiogroup" aria-label="نوع اللفة" className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+              {ROLL_OPTIONS.map((opt) => {
+                const selected = form.rollMode === opt.value;
+                const disabled = locked && (opt.value === 'none' ? form.rollMode !== 'none' : form.rollMode === 'none');
+                return (
+                  <button
+                    key={opt.value}
+                    type="button"
+                    role="radio"
+                    aria-checked={selected}
+                    aria-label={opt.label}
+                    disabled={disabled}
+                    onClick={() => set('rollMode', opt.value)}
+                    className={cn(
+                      'flex flex-col items-start gap-0.5 rounded-[10px] border p-3 text-start transition-[border-color,box-shadow] cursor-pointer',
+                      'focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-ink/15 disabled:cursor-not-allowed disabled:opacity-45',
+                      selected ? 'border-ink shadow-[inset_0_0_0_1px_var(--color-ink)]' : 'border-line-strong hover:border-faint',
+                    )}
+                  >
+                    <span className="flex w-full items-center justify-between text-[14px] font-extrabold text-ink">
+                      {opt.label}
+                      <span className={cn('size-4 rounded-full border-2 grid place-items-center', selected ? 'border-ink' : 'border-line-strong')} aria-hidden>
+                        {selected ? <span className="size-2 rounded-full bg-ink" /> : null}
+                      </span>
+                    </span>
+                    <span className="text-[12.5px] text-muted leading-snug">{opt.description}</span>
+                  </button>
+                );
+              })}
+            </div>
+            {form.rollMode === 'fixed' ? (
+              <Field label="طول اللفة القياسي" required error={errors.rollLength} hint="يُعرض الرصيد كلفات كاملة + المتبقي بالمتر.">
+                {({ id, describedBy, invalid }) => (
+                  <SuffixInput suffix="م">
+                    <Input id={id} aria-describedby={describedBy} invalid={invalid} value={form.rollLength} onChange={(e) => set('rollLength', e.target.value)} inputMode="decimal" dir="ltr" className="text-right num ps-12" placeholder="15" />
+                  </SuffixInput>
+                )}
+              </Field>
+            ) : null}
+          </FormSection>
         ) : null}
 
-        <div className="grid grid-cols-2 gap-3">
-          <Field label={`الحد الأدنى (${unit?.symbol ?? ''})`} error={errors.minStock} hint="0 = بدون تنبيه">
-            {({ id, describedBy, invalid }) => (
-              <Input id={id} aria-describedby={describedBy} invalid={invalid} value={form.minStock} onChange={(e) => set('minStock', e.target.value)} inputMode="decimal" dir="ltr" className="text-right num" placeholder="0" />
-            )}
+        <FormSection title="التنبيه والحالة">
+          <div className="grid gap-3 sm:grid-cols-2">
+            <Field label="الحد الأدنى للتنبيه" error={errors.minStock} hint="اتركه فارغًا أو 0 لإيقاف التنبيه.">
+              {({ id, describedBy, invalid }) => (
+                <SuffixInput suffix={unit?.symbol ?? ''}>
+                  <Input id={id} aria-describedby={describedBy} invalid={invalid} value={form.minStock} onChange={(e) => set('minStock', e.target.value)} inputMode="decimal" dir="ltr" className="text-right num ps-14" placeholder="0" />
+                </SuffixInput>
+              )}
+            </Field>
+            <div className="flex flex-col gap-1.5">
+              <span className="text-[13px] font-bold text-ink-2">الحالة</span>
+              <Switch checked={form.active} onChange={(v) => set('active', v)} label="الصنف نشط" description={form.active ? 'يظهر في الوارد والخارج' : 'موقوف: لا تُسجل له حركات'} />
+            </div>
+          </div>
+          <Field label="ملاحظات" hint="اختياري، مثل المورد أو مواصفات الفيلم.">
+            {({ id, describedBy }) => <Textarea id={id} aria-describedby={describedBy} value={form.notes} onChange={(e) => set('notes', e.target.value)} rows={2} maxLength={300} className="resize-none" />}
           </Field>
-          <Field label="الحالة">
-            {({ id }) => (
-              <label htmlFor={id} className="flex items-center gap-2.5 h-11 px-3 rounded-md border border-line-strong cursor-pointer">
-                <input id={id} type="checkbox" checked={form.active} onChange={(e) => set('active', e.target.checked)} className="size-4 accent-[#0f172a]" />
-                <span className="text-[14px] font-bold">{form.active ? 'نشط' : 'موقوف'}</span>
-              </label>
-            )}
-          </Field>
-        </div>
-
-        <Field label="ملاحظات" hint="اختياري، مثل المورد أو مواصفات الفيلم">
-          {({ id, describedBy }) => <Textarea id={id} aria-describedby={describedBy} value={form.notes} onChange={(e) => set('notes', e.target.value)} rows={2} maxLength={300} />}
-        </Field>
+        </FormSection>
 
         {isNew ? (
-          <div className="rounded-md border border-line bg-subtle p-4 flex flex-col gap-3">
-            <label className="flex items-center gap-2.5 cursor-pointer">
-              <input type="checkbox" checked={withOpening} onChange={(e) => setWithOpening(e.target.checked)} className="size-4 accent-[#0f172a]" />
-              <span className="text-[14px] font-extrabold text-ink">إدخال رصيد افتتاحي</span>
-            </label>
-            <p className="text-[13px] text-muted -mt-1">الكمية الموجودة فعلًا في المستودع عند إضافة الصنف.</p>
+          <div className={cn('rounded-[12px] border transition-colors', withOpening ? 'border-ink/20 bg-subtle' : 'border-line')}>
+            <div className="p-3.5">
+              <Switch checked={withOpening} onChange={setWithOpening} label="إدخال رصيد افتتاحي" description="الكمية الموجودة فعلًا في المستودع الآن." />
+            </div>
             {withOpening ? (
-              <>
+              <div className="flex flex-col gap-4 border-t border-line px-3.5 pt-4 pb-4">
                 <QuantityEntryFields product={provisional} unit={unit} type="opening" state={opening} onChange={setOpening} error={errors.opening} />
                 <Field label="تاريخ الرصيد">
                   {({ id }) => <Input id={id} type="datetime-local" value={openingAt} onChange={(e) => setOpeningAt(e.target.value)} className="num" />}
                 </Field>
-              </>
+              </div>
             ) : null}
           </div>
         ) : locked ? (
-          <p className="flex items-start gap-2 text-[13px] text-muted leading-relaxed">
+          <p className="flex items-start gap-2 rounded-[10px] bg-subtle p-3 text-[13px] text-muted leading-relaxed">
             <Lock className="size-4 shrink-0 mt-0.5" /> للصنف حركات مسجلة، لذلك لا يمكن تغيير وحدته. لتعديل رصيده استخدم «تسوية» من شاشة الأرصدة.
           </p>
         ) : null}
       </div>
     </Drawer>
+  );
+}
+
+const ROLL_OPTIONS: Array<{ value: RollMode; label: string; description: string }> = [
+  { value: 'fixed', label: 'طول ثابت', description: 'كل اللفات بطول واحد. الرصيد لفات + متبقي.' },
+  { value: 'flexible', label: 'طول مرن', description: 'لكل لفة طولها. الرصيد بالمتر.' },
+  { value: 'none', label: 'بدون لفات', description: 'بالمتر فقط.' },
+];
+
+function FormSection({ title, note, children }: { title: string; note?: string; children: ReactNode }) {
+  return (
+    <section className="flex flex-col gap-3.5">
+      <header>
+        <h3 className="text-[15px] font-extrabold text-ink">{title}</h3>
+        {note ? <p className="text-[12.5px] text-muted mt-0.5">{note}</p> : null}
+      </header>
+      {children}
+    </section>
+  );
+}
+
+function TagChip({ children }: { children: ReactNode }) {
+  return <span className="inline-flex items-center rounded-[6px] bg-white/10 px-2 py-0.5 text-white/85">{children}</span>;
+}
+
+/** Puts the unit symbol inside the field, on the left (the number's end in RTL forms). */
+function SuffixInput({ suffix, children }: { suffix: string; children: ReactNode }) {
+  return (
+    <div className="relative">
+      {children}
+      {suffix ? (
+        <span className="pointer-events-none absolute inset-y-0 left-3 flex items-center text-[13px] font-bold text-muted" aria-hidden>
+          {suffix}
+        </span>
+      ) : null}
+    </div>
+  );
+}
+
+function Switch({ checked, onChange, label, description }: { checked: boolean; onChange: (value: boolean) => void; label: string; description?: string }) {
+  return (
+    <button
+      type="button"
+      role="switch"
+      aria-checked={checked}
+      onClick={() => onChange(!checked)}
+      className="group flex w-full items-center gap-3 rounded-[10px] text-start cursor-pointer focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-ink/15"
+    >
+      <span className={cn('relative h-6 w-10 shrink-0 rounded-full transition-colors', checked ? 'bg-ink' : 'bg-line-strong')} aria-hidden>
+        <span
+          className={cn(
+            'absolute top-0.5 size-5 rounded-full bg-surface shadow-[0_1px_2px_rgb(15_23_42/0.25)] transition-[inset-inline-start] duration-150',
+            checked ? 'start-[18px]' : 'start-0.5',
+          )}
+        >
+          {checked ? <span className="absolute inset-[6px] rounded-full bg-brand" /> : null}
+        </span>
+      </span>
+      <span className="min-w-0 leading-snug">
+        <span className="block text-[14px] font-extrabold text-ink">{label}</span>
+        {description ? <span className="block text-[12.5px] text-muted">{description}</span> : null}
+      </span>
+    </button>
   );
 }
