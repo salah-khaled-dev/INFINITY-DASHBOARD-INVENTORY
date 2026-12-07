@@ -1,0 +1,271 @@
+@import "tailwindcss";
+@import "@fontsource/cairo/400.css";
+@import "@fontsource/cairo/500.css";
+@import "@fontsource/cairo/600.css";
+@import "@fontsource/cairo/700.css";
+@import "@fontsource/cairo/800.css";
+
+/*
+ * INFINITY BRIGHT design tokens.
+ * Navy carries structure, yellow marks the one thing that matters on a screen
+ * (primary action, active state). Movement colours are semantic and fixed:
+ * incoming = green, outgoing = blue, waste = red, adjustment = amber.
+ */
+@theme {
+  --font-sans: "Cairo", system-ui, "Segoe UI", Tahoma, sans-serif;
+
+  /* Ink */
+  --color-ink: #0f172a;
+  --color-ink-2: #1e293b;
+  --color-ink-3: #3b4658;
+  --color-muted: #667085;
+  --color-faint: #98a2b3;
+
+  /* Light surfaces */
+  --color-canvas: #f4f5f7;
+  --color-surface: #ffffff;
+  --color-subtle: #f8f9fb;
+  --color-line: #e7e9ee;
+  --color-line-strong: #d5d9e0;
+
+  /* Brand */
+  --color-brand: #fbe90a;
+  --color-brand-soft: #fffbd6;
+  --color-brand-ink: #6b6200;
+
+  /* Semantic (text colours meet 4.5:1 on white) */
+  --color-in: #08875e;
+  --color-in-soft: #e7f7ef;
+  --color-out: #3358d4;
+  --color-out-soft: #edf1fe;
+  --color-waste: #d12e34;
+  --color-waste-soft: #fdeeee;
+  --color-adj: #a85b00;
+  --color-adj-soft: #fff4e0;
+
+  --radius-sm: 7px;
+  --radius-md: 10px;
+  --radius-lg: 14px;
+
+  --shadow-card: 0 1px 2px rgb(16 24 40 / 0.04);
+  --shadow-raised: 0 1px 2px rgb(16 24 40 / 0.06), 0 1px 1px rgb(16 24 40 / 0.03);
+  --shadow-pop: 0 16px 40px -12px rgb(16 24 40 / 0.22), 0 4px 10px -4px rgb(16 24 40 / 0.08);
+}
+
+:root {
+  --ib-yellow: #fbe90a;
+  --ib-ink: #0f172a;
+  --ib-slate: #1e293b;
+}
+
+@layer base {
+  html {
+    font-family: var(--font-sans);
+    direction: rtl;
+    -webkit-text-size-adjust: 100%;
+  }
+
+  body {
+    font-family: var(--font-sans);
+    background-color: var(--color-canvas);
+    color: var(--color-ink);
+    margin: 0;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--color-ink);
+    outline-offset: 2px;
+  }
+
+  input,
+  select,
+  textarea,
+  button {
+    font: inherit;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      animation-duration: 0.01ms !important;
+      transition-duration: 0.01ms !important;
+    }
+  }
+}
+
+.font-tabular,
+.num {
+  font-variant-numeric: tabular-nums;
+}
+
+.ltr-inline {
+  direction: ltr;
+  unicode-bidi: isolate;
+  display: inline-block;
+}
+
+/* Numbers inside RTL text keep their own direction */
+.num {
+  unicode-bidi: isolate;
+}
+
+@keyframes ib-pop {
+  from {
+    opacity: 0;
+    transform: translateY(6px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes ib-fade {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes ib-slide-in {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: none;
+  }
+}
+
+@keyframes ib-slide-in-start {
+  from {
+    transform: translateX(100%);
+  }
+  to {
+    transform: none;
+  }
+}
+
+@keyframes ib-enter {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.ib-page-enter {
+  animation: ib-enter 220ms cubic-bezier(0.2, 0.7, 0.2, 1);
+}
+
+@keyframes ib-shimmer {
+  0% {
+    background-position: 100% 0;
+  }
+  100% {
+    background-position: -100% 0;
+  }
+}
+
+.ib-skeleton {
+  background: linear-gradient(90deg, #eceef2 25%, #f6f7f9 50%, #eceef2 75%);
+  background-size: 200% 100%;
+  animation: ib-shimmer 1.4s linear infinite;
+  border-radius: 6px;
+}
+
+/* A4 Print & PDF Sheet Styling */
+.ib-a4-sheet {
+  width: 794px;
+  min-height: 1123px;
+  background-color: #ffffff;
+  color: #0f172a;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  box-sizing: border-box;
+  position: relative;
+}
+
+.ib-a4-sheet.ib-a4-landscape {
+  width: 1123px;
+  min-height: 794px;
+}
+
+@media print {
+  @page {
+    size: A4 portrait;
+    margin: 0;
+  }
+
+  /* Wide reports print on landscape pages (CSS named pages). */
+  @page landscape {
+    size: A4 landscape;
+    margin: 0;
+  }
+
+  html,
+  body {
+    background: #ffffff !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
+
+  .no-print {
+    display: none !important;
+  }
+
+  .print-reset {
+    display: block !important;
+    position: static !important;
+    overflow: visible !important;
+    height: auto !important;
+    min-height: 0 !important;
+    max-width: none !important;
+    padding: 0 !important;
+    margin: 0 !important;
+    border: 0 !important;
+    background: #ffffff !important;
+    box-shadow: none !important;
+  }
+
+  .print-only-container {
+    display: block !important;
+    position: static !important;
+    width: 100% !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    background: #ffffff !important;
+    transform: none !important;
+  }
+
+  .ib-a4-sheet {
+    width: 210mm !important;
+    min-height: 297mm !important;
+    height: 297mm !important;
+    margin: 0 !important;
+    box-shadow: none !important;
+    border: none !important;
+    page-break-after: always;
+    break-after: page;
+  }
+
+  .ib-a4-sheet.ib-a4-landscape {
+    page: landscape;
+    width: 297mm !important;
+    min-height: 210mm !important;
+    height: 210mm !important;
+  }
+
+  .ib-a4-sheet:last-child {
+    page-break-after: auto;
+    break-after: auto;
+  }
+}
