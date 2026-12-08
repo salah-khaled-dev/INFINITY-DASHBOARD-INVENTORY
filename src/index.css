@@ -72,6 +72,15 @@
     margin: 0;
   }
 
+  /* No sideways panning on phones. `clip` (unlike `hidden`) creates no scroll container,
+     so sticky headers and window scrolling keep working. Wide tables scroll inside their own box. */
+  @media screen {
+    html,
+    body {
+      overflow-x: clip;
+    }
+  }
+
   :focus-visible {
     outline: 2px solid var(--color-ink);
     outline-offset: 2px;
@@ -227,6 +236,11 @@
   position: absolute;
   inset: 0;
   overflow: hidden;
+  /* iOS Safari does not clip 3D-transformed children (the ceiling/floor) with overflow:hidden,
+     so they widened the page and it panned sideways on phones. clip-path and paint
+     containment clip them in every engine. */
+  clip-path: inset(0);
+  contain: paint;
   background:
     radial-gradient(90% 60% at 50% 18%, #2a3a55 0%, rgb(30 41 59 / 0.6) 38%, transparent 70%),
     linear-gradient(180deg, #111a2c 0%, #0f172a 52%, #070b14 100%);
@@ -404,5 +418,16 @@
   .ib-a4-sheet:last-child {
     page-break-after: auto;
     break-after: auto;
+  }
+}
+
+/* iOS Safari zooms the page in when a form field under 16px gets focus, and the zoomed page
+   then pans left and right. Touch screens get 16px fields; desktop keeps the design sizes.
+   Unlayered on purpose so it wins over the text-[15px] utilities. */
+@media (hover: none) and (pointer: coarse) {
+  input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),
+  select,
+  textarea {
+    font-size: 16px;
   }
 }
